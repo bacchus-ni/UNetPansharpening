@@ -1,0 +1,119 @@
+# ==============================================================================
+# 全局项目配置 (Global Project Settings)
+# ==============================================================================
+project_name: "DualEncoder_SSL_ResNet"  # 项目名称，用于日志文件夹命名
+experiment_desc: " "                    # 实验描述
+seed: 42                                # 随机种子，保证实验可复现
+output_root: "./output"                 # 所有实验结果的根目录
+
+# ==============================================================================
+# 数据集配置 (Data Configuration)
+# ==============================================================================
+data:
+  train_dir: "./data/train"              # 训练数据根目录
+  test_dir: "./data/test"                # 测试数据根目录 
+  real_dir: "./data/real"                # 真实数据根目录 
+  
+  # 图像物理参数
+  fixed_max: 2047.0                     # 全局归一化分母
+  
+  # 数据加载策略
+  num_workers: 8                        # DataLoader 进程数
+  pin_memory: True                      # 锁页内存，加速 CPU -> GPU 传输
+  memory_cache: True                    # 是否将数据全部预加载到 RAM
+  
+  # 数据增强 (仅训练时开启)
+  augmentation:
+    enable: True                        # 开关
+    flip_prob: 0.5                      # 翻转概率
+    rotate_prob: 0.5                    # 旋转概率
+
+# ==============================================================================
+# 模型架构 (Model Architecture)
+# ==============================================================================
+model:
+  name: "DualEncoderUNet"
+  pan_ch: 1                             # 全色通道数
+  ms_ch: 8                              # 多光谱通道数
+  out_ch: 8                             # 输出通道数
+  
+  # 权重初始化路径
+  resume_path: null                     # 例如: "./checkpoints/model_ep50.pth" 或 null
+
+# ==============================================================================
+# 训练超参数 (Training Hyperparameters)
+# ==============================================================================
+train:
+  epochs: 100                           # 总训练轮次
+  batch_size: 16                        # 单卡 Batch Size (总BS = 单卡BS * GPU数量)
+
+  # 是否打印详细进度条
+  verbose: False 
+  
+  # 优化器设置
+  optimizer: "AdamW"                    # 优化器类型
+  lr: 1.0e-4                            # 初始学习率 (0.0001)
+  weight_decay: 1.0e-4                  # 权重衰减 (L2正则化)
+  
+  # 学习率调度器
+  scheduler:
+    type: "StepLR"                      # 策略: StepLR / CosineAnnealing
+    step_size: 150                      # 每150个epoch衰减一次
+    gamma: 0.1                          # 衰减倍率
+
+  # 多卡训练设置 
+  gpu_ids: [0, 1, 2, 3]                 # 使用的 GPU ID 列表
+  use_benchmark: True                   # 开启 cudnn.benchmark 加速 (输入尺寸固定时推荐)
+
+# ==============================================================================
+# 损失函数配置 (Loss Configuration)
+# ==============================================================================
+loss:
+  weights:
+    # lambda_spec: 1.0                  # 光谱损失权重 (通常设为 1.0 作为基准)
+    lambda_spat: 10.0                    # 空间损失权重 (如果纹理不清，调大此值；若颜色失真，调小此值)
+    
+  
+  params:
+    downsample_factor: 4                # 光谱一致性计算时的下采样倍率 (32 -> 8)
+
+# ==============================================================================
+# 推理与可视化 (Inference & Visualization)
+# ==============================================================================
+inference:
+  # 权重文件路径
+  checkpoint_path: "./save/base_5.0/checkpoints/model_ep100.pth"
+  
+  # 输入与输出
+  input_dir: "./data/real"              # 包含 _pan.tif 的文件夹
+  
+  # 结果保存设置
+  save_vis: False                        # 是否保存 .png 可视化对比图
+  save_tif: False                        # 是否保存 .tif 地理信息结果
+  
+  # 可视化配置
+  rgb_bands: [4, 2, 1]
+  
+  # 图像处理
+  restore_amplitude: True
+
+
+# ==============================================================================
+# 质量评价配置 (Evaluation Configuration) 
+# ==============================================================================
+evaluation:
+  active: True                          # 是否开启推理时自动评估
+  
+  # 模式选择: 
+  # 'reduced': 有参考评价 (Wald协议, 需 GT)
+  # 'full':    无参考评价 (真实场景, 需原始 PAN/MS)
+  # 'both':    两者都算
+  mode: "full" 
+  
+  # 路径配置
+  # 有参考模式下的 GT 文件夹 (通常包含 _ymul.tif)
+  gt_dir: "./data/test"    
+  
+  # 无参考模式下的原始数据 (通常就是 input_dir，也可以单独指定)
+  real_pan_dir: "./data/real"
+  real_ms_dir: "./data/real"
